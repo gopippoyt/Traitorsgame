@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Traitors - Online Lobby</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picnicss/picnic@6.5.0/picnic.min.css">
+<style>
+:root{--bg:#071217;--card:#0f1720;--accent:#dc2626;--muted:#9aa5b1;--text:#f4f6f8}
+body{background:linear-gradient(180deg,#071217 0%, #0a1220 100%);color:var(--text);font-family:Inter,system-ui,Arial;margin:0}
+.container{max-width:1100px;margin:18px auto;padding:18px}
+.header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,0.6)}
+h1{margin:0;font-size:22px}
+.small{font-size:13px;color:var(--muted)}
+.players-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:10px}
+.player{padding:10px;border-radius:8px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);text-align:center}
+.overlay-night{position:fixed;inset:0;background:rgba(2,6,23,0.88);display:flex;align-items:center;justify-content:center;z-index:9999;flex-direction:column}
+.sleep-anim{width:220px;height:220px;border-radius:110px;background:radial-gradient(circle at 30% 30%, #223 0%, #001 40%);box-shadow:0 0 60px rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;flex-direction:column;color:#9fd3ff}
+.sleep-anim .moon{font-size:48px}
+.sleep-text{margin-top:12px;font-size:22px;color:#bcdff6}
+.traitor-panel{padding:12px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));}
+.qr-canvas{background:white;padding:8px;border-radius:8px}
+.controls{display:flex;gap:8px;flex-wrap:wrap}
+.small-btn{padding:8px 10px;border-radius:8px;border:0;background:#17202a;color:var(--text);cursor:pointer}
+.action{background:var(--accent);border:0;color:white;padding:8px 12px;border-radius:8px;cursor:pointer}
+.moonshine{animation:moonGlow 3s ease-in-out infinite}
+@keyframes moonGlow{
+  0%{transform:translateY(0) scale(1); box-shadow:0 0 20px rgba(159,211,255,0.2)}
+  50%{transform:translateY(-6px) scale(1.03); box-shadow:0 0 60px rgba(159,211,255,0.35)}
+  100%{transform:translateY(0) scale(1); box-shadow:0 0 20px rgba(159,211,255,0.2)}
+}
+.player-role{font-size:12px;color:#9fb8d9;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div>
+      <h1>Traitors — Lobby Online</h1>
+      <div class="small" id="lobbyLabel">Non connesso</div>
+    </div>
+    <div class="controls">
+      <button id="createBtn" class="action">Crea Lobby</button>
+      <button id="joinBtn" class="small-btn">Unisciti a Lobby</button>
+      <button id="genQRBtn" class="small-btn">Mostra QR</button>
+    </div>
+  </div>
+
+  <div style="height:12px"></div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <strong>Giocatori</strong>
+        <div class="small">Aggiungi o attendi che i giocatori entrino</div>
+      </div>
+      <div>
+        <input id="playerName" placeholder="Il tuo nome" />
+        <button id="enterBtn" class="action">Entra</button>
+      </div>
+    </div>
+
+    <div class="players-grid card" id="playersGrid"></div>
+
+    <div style="margin-top:12px" class="controls">
+      <button id="assignBtn" class="small-btn">Assegna Ruoli</button>
+      <button id="nightBtn" class="action">Inizia Notte</button>
+      <button id="dayVoteBtn" class="small-btn">Inizia Votazione Giorno</button>
+      <button id="exportBtn" class="small-btn">Esporta Stato</button>
+      <input type="file" id="importFile" style="display:inline-block"/>
+    </div>
+  </div>
+
+  <div style="height:12px"></div>
+
+  <div class="card">
+    <strong>Segnali / QR</strong>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+      <canvas id="qrCanvas" width="180" height="180" class="qr-canvas"></canvas>
+      <div style="flex:1">
+        <div id="signalText" class="small" style="word-break:break-all"></div>
+        <div style="margin-top:8px">
+          <button id="copySignal" class="small-btn">Copia segnale</button>
+          <button id="downloadQR" class="small-btn">Scarica QR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Night overlay for faithful -->
+<div id="nightOverlay" class="overlay-night" style="display:none">
+  <div class="sleep-anim moonshine">
+    <div class="moon">🌙</div>
+    <div class="sleep-text">I Fedeli dormono…</div>
+    <div class="small" style="margin-top:8px;color:#9fb8d9">Aspetta mentre i Traditori scelgono la vittima</div>
+  </div>
+</div>
+
+<!-- Traitor voting modal -->
+<div id="traitorPanel" style="display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:10000">
+  <div class="traitor-panel card">
+    <div><strong>È notte — Traditori: scegli la vittima</strong></div>
+    <div id="traitorChoices" style="margin-top:8px"></div>
+    <div style="margin-top:12px"><button id="confirmNightVote" class="action">Conferma Eliminazione</button></div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+<script>
+const socket = io();
+let currentLobby = null;
+let me = null;
+let isHost = false;
+
+function log(msg){ console.log(msg); }
+
+// UI
+const lobbyLabel = document.getElementById('lobbyLabel');
+const playersGrid = document.getElementById('playersGrid');
+const qrCanvas = document.getElementById('qrCanvas');
+const signalText = document.getElementById('signalText');
+const nightOverlay = document.getElementById('nightOverlay');
+const traitorPanel = document.getElementById('traitorPanel');
+const traitorChoices = document.getElementById('traitorChoices');
+
+function updatePlayersUI(lobby){
+  playersGrid.innerHTML = '';
+  (lobby.players||[]).forEach(p=>{
+    const el = document.createElement('div'); el.className='player';
+    el.innerHTML = `<div style="font-weight:700">${p.name} ${p.alive? '':'💀'}</div><div class="player-role">${p.role? p.role : ''}</div>`;
+    playersGrid.appendChild(el);
+  });
+  lobbyLabel.textContent = 'Lobby: ' + (currentLobby || '—') + ' • Phase: ' + (lobby.phase||'—');
+}
+
+// Create lobby
+document.getElementById('createBtn').onclick = () => {
+  socket.emit('create_lobby', (res)=> {
+    if(res.ok) {
+      currentLobby = res.lobbyId;
+      isHost = true;
+      lobbyLabel.textContent = 'Lobby: ' + currentLobby;
+      generateLobbyQR();
+    } else alert('Errore creazione lobby');
+  });
+};
+
+// Join lobby (manual)
+document.getElementById('joinBtn').onclick = async () => {
+  const lid = prompt('Inserisci Lobby ID (es: ABCDE)');
+  if(!lid) return;
+  currentLobby = lid.toUpperCase();
+  lobbyLabel.textContent = 'Lobby: ' + currentLobby;
+  generateLobbyQR();
+};
+
+// Enter as player (send join to server)
+document.getElementById('enterBtn').onclick = () => {
+  const name = document.getElementById('playerName').value.trim();
+  const display = name || ('Player-'+Math.random().toString(36).substring(2,5));
+  socket.emit('join_lobby', { lobbyId: currentLobby, displayName: display }, (res) => {
+    if (!res.ok) { alert(res.error || 'Errore join'); return; }
+    me = res.player;
+    currentLobby = res.lobbyId || currentLobby;
+    updatePlayersUI(res.lobby);
+    isHost = (res.lobby.host === socket.id);
+    generateLobbyQR();
+  });
+};
+
+// Assign roles (host)
+document.getElementById('assignBtn').onclick = () => {
+  socket.emit('assign_roles');
+};
+
+// Start night (host)
+document.getElementById('nightBtn').onclick = () => {
+  socket.emit('start_night');
+};
+
+// Day vote (host)
+document.getElementById('dayVoteBtn').onclick = () => {
+  socket.emit('start_day_vote');
+};
+
+// export state
+document.getElementById('exportBtn').onclick = () => {
+  alert('Lo stato è sincronizzato sul server; per esportare usa il pannello host.');
+};
+
+// generate QR for lobby link
+function generateLobbyQR(){
+  const url = new URL(window.location.href);
+  url.searchParams.set('lobby', currentLobby || '');
+  const link = url.toString();
+  const qr = new QRious({ element: qrCanvas, value: link, size: 180 });
+  signalText.textContent = link;
+}
+
+// Copy signal
+document.getElementById('copySignal').onclick = async () => {
+  const text = signalText.textContent;
+  if (!text) return alert('Nessun segnale');
+  await navigator.clipboard.writeText(text);
+  alert('Link copiato.');
+};
+
+// Download QR
+document.getElementById('downloadQR').onclick = () => {
+  const data = qrCanvas.toDataURL('image/png');
+  const a = document.createElement('a'); a.href = data; a.download = 'lobby_'+(currentLobby||'')+'.png'; a.click();
+};
+
+// socket listeners
+socket.on('lobby_update', (lobby) => {
+  updatePlayersUI(lobby);
+  if (me && lobby.players) {
+    const myself = lobby.players.find(p => p.id === me.id);
+    if (myself) me = myself;
+  }
+});
+
+// Night start
+socket.on('night_start', (data) => {
+  if (me && me.role === 'TRAITOR') {
+    showTraitorPanel(data.players || []);
+  } else {
+    showSleepingOverlay();
+  }
+});
+
+// traitor votes update (optional)
+socket.on('traitor_votes_update', (votes) => {
+  console.log('traitor votes', votes);
+});
+
+// night result
+socket.on('night_result', ({ victimId, victimName }) => {
+  hideNightOverlay();
+  alert('Notte terminata. Vittima: ' + (victimName || '—'));
+});
+
+// day vote start
+socket.on('day_vote_start', (data) => {
+  const targetName = prompt('Votazione giorno: inserisci il nome del giocatore da eliminare');
+  if (!targetName) return;
+  socket.emit('day_vote', { targetId: null, targetName }, (res) => {
+    if (!res || !res.ok) alert('Errore voto');
+  });
+});
+
+// day result
+socket.on('day_result', ({ victimId, victimName }) => {
+  alert('Votazione giorno: eliminato ' + (victimName || '—'));
+});
+
+// helper: show sleeping overlay
+function showSleepingOverlay(){
+  document.getElementById('nightOverlay').style.display = 'flex';
+}
+
+// hide
+function hideNightOverlay(){
+  document.getElementById('nightOverlay').style.display = 'none';
+  traitorPanel.style.display = 'none';
+}
+
+// show traitor panel
+let chosenTarget = null;
+function showTraitorPanel(players){
+  traitorPanel.style.display = 'block';
+  traitorChoices.innerHTML = '';
+  const list = players.filter(p => p.alive && p.role !== 'TRAITOR');
+  list.forEach(p => {
+    const b = document.createElement('button');
+    b.className = 'small-btn';
+    b.textContent = p.name;
+    b.onclick = () => {
+      chosenTarget = p.id;
+      Array.from(traitorChoices.children).forEach(ch => ch.classList.remove('action'));
+      b.classList.add('action');
+    };
+    traitorChoices.appendChild(b);
+  });
+  document.getElementById('confirmNightVote').onclick = () => {
+    if (!chosenTarget) return alert('Seleziona una vittima');
+    socket.emit('traitor_vote', { targetId: chosenTarget }, (res) => {
+      if (!res.ok) alert(res.error || 'Errore voto');
+      else {
+        alert('Voto inviato. Attendi il risultato.');
+        traitorPanel.style.display = 'none';
+      }
+    });
+  };
+}
+
+// On load: check URL params for lobby
+window.addEventListener('load', () => {
+  const params = new URLSearchParams(window.location.search);
+  const lobby = params.get('lobby');
+  if (lobby) {
+    currentLobby = lobby.toUpperCase();
+    lobbyLabel.textContent = 'Lobby: ' + currentLobby;
+    generateLobbyQR();
+  }
+});
+</script>
+</body>
+</html>
